@@ -26,9 +26,10 @@ class BoardLayout(
     private val centers: List<Offset>
 ) {
     fun center(i: Int): Offset = centers[i]
+    val nw: Float get() = w * 0.28f // نصف عرض العنق
 
     companion object {
-        private val HF = 0.8f * CAPACITY + 0.4f // ارتفاع الأنبوب بالنسبة للعرض
+        private val HF = 0.7f * CAPACITY + 0.8f // ارتفاع القارورة بالنسبة للعرض
         private const val GAP = 0.8f
         private const val TOP = 1.0f            // مساحة فوق الصف الأول لحركة الميلان
 
@@ -38,7 +39,7 @@ class BoardLayout(
             val rows = (count + cols - 1) / cols
             val cellW = width / cols
             val unitsH = rows * HF + (rows - 1) * GAP + TOP
-            val w = maxOf(1f, minOf(cellW * 0.55f, height / unitsH))
+            val w = maxOf(1f, minOf(cellW * 0.62f, height / unitsH))
             val h = w * HF
             val blockH = w * unitsH
             val top0 = (height - blockH) / 2f + w * TOP
@@ -50,16 +51,27 @@ class BoardLayout(
                 val y = top0 + r * (h + w * GAP) + h / 2f
                 Offset(x, y)
             }
-            return BoardLayout(w, h, w * 0.8f, centers)
+            return BoardLayout(w, h, w * 0.7f, centers)
         }
     }
 }
 
 private fun tubePath(w: Float, h: Float, closed: Boolean): Path = Path().apply {
-    moveTo(-w / 2f, -h / 2f)
-    lineTo(-w / 2f, h / 2f - w / 2f)
-    arcTo(Rect(-w / 2f, h / 2f - w, w / 2f, h / 2f), 180f, -180f, false)
-    lineTo(w / 2f, -h / 2f)
+    val nw = w * 0.28f
+    val top = -h / 2f
+    val ny = top + 0.3f * w
+    val sy = top + 0.8f * w
+    val r = w * 0.3f
+    moveTo(-nw, top)
+    lineTo(-nw, ny)
+    cubicTo(-nw, ny + 0.25f * w, -w / 2f, sy - 0.25f * w, -w / 2f, sy)
+    lineTo(-w / 2f, h / 2f - r)
+    quadraticBezierTo(-w / 2f, h / 2f, -w / 2f + r, h / 2f)
+    lineTo(w / 2f - r, h / 2f)
+    quadraticBezierTo(w / 2f, h / 2f, w / 2f, h / 2f - r)
+    lineTo(w / 2f, sy)
+    cubicTo(w / 2f, sy - 0.25f * w, nw, ny + 0.25f * w, nw, ny)
+    lineTo(nw, top)
     if (closed) close()
 }
 
@@ -92,45 +104,68 @@ fun DrawScope.drawTube(
         translate(center.x, center.y)
         rotate(angle, Offset.Zero)
     }) {
+        val nw = lay.nw
         val closedPath = tubePath(w, h, true)
-        drawPath(closedPath, Color.White.copy(alpha = 0.10f))
+        drawPath(closedPath, Color(0xFF8FB8FF).copy(alpha = 0.10f))
 
         clipPath(closedPath) {
-            var cum = 0f
             val big = h * 3f
+            // نحسب حدود كل طبقة ثم نرسم من الأعلى إلى الأسفل
+            // حتى تغطي كل طبقة سفلية ما تحتها فقط وتبقى الطبقات العلوية ظاهرة
+            var cum = 0f
+            val items = ArrayList<Pair<Int, Float>>()
             for ((c, v) in layers) {
                 if (v <= 0f) continue
                 cum += v
-                val yb = h / 2f - cum * segH
+                items.add(c to (h / 2f - cum * segH))
+            }
+            for (k in items.indices.reversed()) {
+                val c = items[k].first
+                val yb = items[k].second
                 rotate(-angle, Offset(0f, yb)) {
                     drawRect(
                         color = LIQUID_COLORS[c],
                         topLeft = Offset(-big, yb),
                         size = Size(big * 2f, big)
                     )
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.18f),
+                        topLeft = Offset(-big, yb),
+                        size = Size(big * 2f, segH * 0.14f)
+                    )
                 }
             }
+            // لمعة أسطوانية: فاتحة يساراً وغامقة يميناً
+            drawRect(
+                color = Color.White.copy(alpha = 0.28f),
+                topLeft = Offset(-w * 0.38f, -h / 2f),
+                size = Size(w * 0.12f, h)
+            )
+            drawRect(
+                color = Color.Black.copy(alpha = 0.12f),
+                topLeft = Offset(w * 0.25f, -h / 2f),
+                size = Size(w * 0.25f, h)
+            )
         }
 
         drawPath(
             path = tubePath(w, h, false),
-            color = if (highlight) Color(0xFFFFEB3B) else Color.White.copy(alpha = 0.8f),
-            style = Stroke(width = w * 0.07f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            color = if (highlight) Color(0xFFFFEB3B) else Color(0xFF7FB0FF).copy(alpha = 0.85f),
+            style = Stroke(width = w * 0.05f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
-        // لمعة الزجاج
-        drawLine(
-            color = Color.White.copy(alpha = 0.35f),
-            start = Offset(-w * 0.22f, -h / 2f + w * 0.25f),
-            end = Offset(-w * 0.22f, h / 2f - w * 0.6f),
-            strokeWidth = w * 0.07f,
-            cap = StrokeCap.Round
+        // حافة الفوهة
+        drawRoundRect(
+            color = Color(0xFF4A78C2),
+            topLeft = Offset(-nw * 1.2f, -h / 2f - w * 0.03f),
+            size = Size(nw * 2.4f, w * 0.1f),
+            cornerRadius = CornerRadius(w * 0.05f)
         )
         if (complete) {
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.9f),
-                topLeft = Offset(-w * 0.58f, -h / 2f - w * 0.14f),
-                size = Size(w * 1.16f, w * 0.2f),
-                cornerRadius = CornerRadius(w * 0.1f)
+                color = Color.White.copy(alpha = 0.92f),
+                topLeft = Offset(-nw * 1.1f, -h / 2f - w * 0.16f),
+                size = Size(nw * 2.2f, w * 0.2f),
+                cornerRadius = CornerRadius(w * 0.08f)
             )
         }
     }
@@ -157,13 +192,13 @@ fun DrawScope.drawPour(lay: BoardLayout, tubes: List<List<Int>>, p: PourAnim, t:
     val endAngle = baseAngle + 14f * s
 
     // نقطة حافة الأنبوب المائل (التي ينسكب منها السائل) ثابتة فوق الهدف
-    val lip = Offset(tc.x - s * lay.w * 0.25f, tc.y - lay.h / 2f - lay.w * 0.45f)
+    val lip = Offset(tc.x - s * lay.w * 0.2f, tc.y - lay.h / 2f - lay.w * 0.45f)
 
     fun centerFor(angle: Float): Offset {
         val rad = Math.toRadians(angle.toDouble())
         val cs = Math.cos(rad).toFloat()
         val sn = Math.sin(rad).toFloat()
-        val lx = s * lay.w / 2f
+        val lx = s * lay.nw
         val ly = -lay.h / 2f
         val rx = lx * cs - ly * sn
         val ry = lx * sn + ly * cs
@@ -216,8 +251,21 @@ fun DrawScope.drawPour(lay: BoardLayout, tubes: List<List<Int>>, p: PourAnim, t:
         drawPath(
             path = path,
             color = LIQUID_COLORS[p.color],
-            style = Stroke(width = lay.w * 0.17f, cap = StrokeCap.Round)
+            style = Stroke(width = lay.w * 0.15f, cap = StrokeCap.Round)
         )
+        if (grow >= 1f && tail == 0f) {
+            for (k in 0..2) {
+                val ph = t * 40f + k * 2.1f
+                drawCircle(
+                    color = LIQUID_COLORS[p.color],
+                    radius = lay.w * 0.035f,
+                    center = Offset(
+                        end.x + (k - 1) * lay.w * 0.14f,
+                        end.y - lay.w * (0.08f + 0.06f * (Math.sin(ph.toDouble()).toFloat() + 1f))
+                    )
+                )
+            }
+        }
     }
 
     drawTube(center, angle, lay, srcLayers, false, false)

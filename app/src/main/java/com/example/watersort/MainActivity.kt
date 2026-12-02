@@ -64,7 +64,7 @@ fun AppRoot(progress: Progress) {
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF1B1464), Color(0xFF0F3057), Color(0xFF00695C))
+                    listOf(Color(0xFF1C1A78), Color(0xFF0E0C4A), Color(0xFF080737))
                 )
             )
             .systemBarsPadding()
